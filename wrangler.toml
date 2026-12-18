@@ -1,11 +1,16 @@
 name = "share-sussition"
 main = "src/index.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2026-12-01"
 account_id = "bb30318491cd15a65c4b819339de5256"
 
 routes = [
   { pattern = "share.sussition.com", custom_domain = true }
 ]
+
+# Self-hosted fonts. Files here are served directly; every other path falls
+# through to the Worker.
+[assets]
+directory = "./public"
 
 [vars]
 MAX_PAYLOAD_BYTES = "262144"
@@ -17,7 +22,50 @@ type = "Text"
 globs = ["**/*.html"]
 fallthrough = false
 
+# Short links, plus secrets created before the SecretStore migration.
 [[kv_namespaces]]
 binding = "SECRETS"
 id = "f26753df3c7d4602b4516d3cae5c89ec"
 preview_id = "4f6b87947cfd4b8692fe01ebb5a394d9"
+
+[[durable_objects.bindings]]
+name = "SECRET_STORE"
+class_name = "SecretStore"
+
+[[durable_objects.bindings]]
+name = "SLUG_LOCK"
+class_name = "SlugLock"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SecretStore", "SlugLock"]
+
+# Per-IP limits. namespace_id is account-wide: don't reuse these numbers in
+# another Worker on the same account unless you want shared counters.
+[[ratelimits]]
+name = "CREATE_SECRET_LIMITER"
+namespace_id = "73101"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "READ_SECRET_LIMITER"
+namespace_id = "73102"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[[ratelimits]]
+name = "META_LIMITER"
+namespace_id = "73103"
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+[[ratelimits]]
+name = "CREATE_LINK_LIMITER"
+namespace_id = "73104"
+  [ratelimits.simple]
+  limit = 5
+  period = 60

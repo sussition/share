@@ -12,3 +12,13 @@ export function generateSlug(length = 6): string {
   crypto.getRandomValues(bytes);
   return Array.from(bytes, b => SLUG_CHARS[b % 62]).join('');
 }
+
+export async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function sha256Base64(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}

@@ -1,34 +1,18 @@
 import type { Env } from './types';
 import { handleCreate } from './handlers/create';
-import { handleRetrieve } from './handlers/retrieve';
+import { handleRetrieve, handleMeta } from './handlers/retrieve';
 import { handleCreateLink } from './handlers/createLink';
+import { handleLinkInfo } from './handlers/linkInfo';
 import { handleRedirect } from './handlers/redirect';
 import { jsonError, jsonOk, htmlHeaders } from './security';
-import { getSecret, getLink } from './kv';
 import html from './app.html';
+
+export { SecretStore, SlugLock } from './secretStore';
 
 const RETRIEVE_RE = /^\/api\/secrets\/([a-zA-Z0-9_-]{22})$/;
 const META_RE     = /^\/api\/secrets\/([a-zA-Z0-9_-]{22})\/meta$/;
 const LINK_RE     = /^\/link\/([a-zA-Z0-9-]{3,32})$/;
 const LINK_API_RE = /^\/api\/links\/([a-zA-Z0-9-]{3,32})$/;
-
-async function handleMeta(id: string, env: Env): Promise<Response> {
-  const result = await getSecret(id, env);
-  if (!result.ok) {
-    return jsonError(result.status === 410 ? 'expired' : 'not_found', result.status);
-  }
-  const { stored } = result;
-  return jsonOk({ expires: stored.e, views: stored.v });
-}
-
-async function handleLinkInfo(slug: string, env: Env): Promise<Response> {
-  const result = await getLink(slug, env);
-  if (!result.ok) {
-    return jsonError('not_found', 404);
-  }
-  const { stored } = result;
-  return jsonOk({ url: stored.u, clicks: stored.c, created: stored.t });
-}
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -48,7 +32,7 @@ export default {
 
     const metaMatch = pathname.match(META_RE);
     if (metaMatch && method === 'GET') {
-      return handleMeta(metaMatch[1], env);
+      return handleMeta(metaMatch[1], env, request);
     }
 
     // ── Link endpoints ──
@@ -58,7 +42,7 @@ export default {
 
     const linkApiMatch = pathname.match(LINK_API_RE);
     if (linkApiMatch && method === 'GET') {
-      return handleLinkInfo(linkApiMatch[1], env);
+      return handleLinkInfo(linkApiMatch[1], env, request);
     }
 
     const linkMatch = pathname.match(LINK_RE);
@@ -72,9 +56,9 @@ export default {
     }
 
     if (method === 'GET') {
-      return new Response(html, { headers: htmlHeaders() });
+      return new Response(html, { headers: await htmlHeaders(html) });
     }
 
     return jsonError('not_found', 404);
   },
-};
+} satisfies ExportedHandler<Env>;
