@@ -13,9 +13,9 @@ On the receiving end, the browser fetches the ciphertext and decrypts it locally
 ## Stack
 
 - **Runtime**: Cloudflare Workers
-- **Storage**: Cloudflare KV (ciphertext + TTL + view count)
+- **Storage**: one Durable Object per secret (ciphertext, view count, expiry alarm); Cloudflare KV for short links
 - **Crypto**: Web Crypto API, AES-256-GCM
-- **Frontend**: Single HTML file, no dependencies, no external requests
+- **Frontend**: Single HTML file, no dependencies, self-hosted fonts (`public/fonts`)
 
 ## Self-hosting
 
@@ -26,6 +26,19 @@ wrangler kv namespace create SECRETS
 wrangler dev
 ```
 
+Optional: set a `SAFE_BROWSING_API_KEY` secret (`wrangler secret put SAFE_BROWSING_API_KEY`) to check new short links against Google Safe Browsing.
+
+## API
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/api/secrets` | `{ c, v, ttl }` → `{ id, expires }` |
+| `GET` | `/api/secrets/:id` | Consumes a view → `{ c, remaining }` |
+| `GET` | `/api/secrets/:id/meta` | Doesn't consume a view → `{ expires, views }` |
+| `POST` | `/api/links` | `{ url, slug? }` → `{ slug, short_url, stats_token }` |
+| `GET` | `/api/links/:slug` | Needs `Authorization: Bearer <stats_token>` → `{ url, clicks, created }` |
+| `GET` | `/link/:slug` | `302` to the target |
+
 ## Security
 
 | Layer | Detail |
@@ -33,8 +46,9 @@ wrangler dev
 | Encryption | AES-256-GCM, client-side only |
 | Key transport | URL fragment, never reaches the server |
 | ID entropy | 128 bits |
-| Expiry | KV native TTL + view counter |
-| Headers | CSP, HSTS, X-Frame-Options DENY, no-referrer |
-| Rate limiting | 10 creates / 30 reads per IP per minute |
-
-One known limitation: view counting uses KV which is not atomic. Two simultaneous reads on a 1-view secret could theoretically both succeed. For most use cases this is an acceptable tradeoff. A Durable Object would fix it.
+| View counting | Atomic: each secret lives in its own Durable Object, so a 1-view secret is readable exactly once |
+| Expiry | Durable Object alarm + expiry check on every read |
+| Headers | Hash-pinned script CSP (no `unsafe-inline` scripts), HSTS, X-Frame-Options DENY, no-referrer |
+| Rate limiting | Workers Rate Limiting, per IP per minute: 10 secret creates, 30 reads, 60 meta lookups, 5 link creates |
+| Key hygiene | The `#key=` fragment is removed from the address bar after decryption |
+| Short links | `302` (not cached), public http(s) hostnames only: no embedded credentials, IP literals, local names or links back to this service |

@@ -18,5 +18,11 @@ export async function handleRedirect(
     env.SECRETS.put(key, JSON.stringify({ ...stored, c: stored.c + 1 })),
   );
 
-  return Response.redirect(stored.u, 301);
+  // 302 + no-store rather than 301: browsers cache a 301 indefinitely, so
+  // removing an abusive link would not stop the redirect for anyone who
+  // already followed it.
+  return new Response(null, {
+    status: 302,
+    headers: { Location: stored.u, 'Cache-Control': 'no-store' },
+  });
 }

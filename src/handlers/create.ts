@@ -1,11 +1,10 @@
 import type { Env, CreateRequest, StoredSecret } from '../types';
 import { generateId } from '../crypto';
-import { jsonError, jsonOk, checkRateLimit } from '../security';
-import { SECRET_PREFIX } from '../kv';
+import { jsonError, jsonOk, isRateLimited } from '../security';
+import { secretStub } from '../kv';
 
 export async function handleCreate(request: Request, env: Env): Promise<Response> {
-  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-  if (!(await checkRateLimit(ip, env, 'create', 10))) {
+  if (await isRateLimited(env.CREATE_SECRET_LIMITER, request)) {
     return jsonError('rate_limited', 429);
   }
 
@@ -20,7 +19,7 @@ export async function handleCreate(request: Request, env: Env): Promise<Response
   const maxTtl = parseInt(env.MAX_TTL_SECONDS);
   const maxViews = parseInt(env.MAX_VIEWS);
 
-  if (!body.c || typeof body.c !== 'string' || body.c.length > maxPayload) {
+  if (!body || !body.c || typeof body.c !== 'string' || body.c.length > maxPayload) {
     return jsonError('invalid_ciphertext', 400);
   }
 
@@ -41,9 +40,7 @@ export async function handleCreate(request: Request, env: Env): Promise<Response
     e: expiresAt,
   };
 
-  await env.SECRETS.put(`${SECRET_PREFIX}${id}`, JSON.stringify(stored), {
-    expirationTtl: body.ttl,
-  });
+  await secretStub(id, env).create(stored);
 
   return jsonOk({ id, expires: expiresAt }, 201);
 }
